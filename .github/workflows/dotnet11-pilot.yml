@@ -36,7 +36,17 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d)"
           container_id=''
-          trap 'if [ -n "$container_id" ]; then docker rm -f "$container_id" >/dev/null 2>&1 || true; fi; rm -rf "$work"' EXIT
+          test_api=''
+          test_mongo=''
+          test_network=''
+          cleanup() {
+            for id in "$test_api" "$test_mongo" "$container_id"; do
+              if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi
+            done
+            if [ -n "$test_network" ]; then docker network rm "$test_network" >/dev/null 2>&1 || true; fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
           mkdir -p "$work/publish" "$work/stage/lib"
           dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o "$work/publish"
           docker build -f experiments/dotnet11-lambda/Dockerfile -t vyracare-dotnet11-ci-pilot "$work/publish"
@@ -61,6 +71,23 @@ jobs:
           docker cp "$container_id:/var/task/." "$work/stage/"
           docker run --rm --entrypoint /bin/sh -v "$work/stage/lib:/out" vyracare-dotnet11-ci-pilot -c 'for lib in libicudata libicui18n libicuuc; do cp -L "/usr/lib64/$lib.so.67" "/out/$lib.so.67"; done'
           printf '%s\n' '{"Jwt":{"Issuer":"synthetic","Audience":"synthetic"},"Mongo":{"Database":"synthetic"}}' > "$work/stage/appsettings.json"
+          test_network="dotnet11-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker network create "$test_network" >/dev/null
+          test_mongo="$(docker run -d --network "$test_network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
+          test_api="$(docker run -d --network "$test_network" -p 127.0.0.1:5098:8080 \
+            -v "$work/publish:/app:ro" -v "$work/stage/appsettings.json:/app/appsettings.json:ro" -w /app \
+            -e 'ASPNETCORE_URLS=http://+:8080' -e 'Jwt__Key=synthetic-signing-key-do-not-use-for-real' \
+            -e 'Jwt__Issuer=synthetic' -e 'Jwt__Audience=synthetic' \
+            -e 'Mongo__ConnectionString=mongodb://mongo:27017' -e 'Mongo__Database=synthetic' \
+            --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5098/health >/dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then docker logs "$test_api"; exit 1; fi
+          docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+            node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/concurrency-smoke.cjs
           python3 experiments/dotnet11-lambda/make-zip.py "$work/stage" "$work/pilot.zip"
           python3 - "$work/pilot.zip" <<'PY'
           import sys
