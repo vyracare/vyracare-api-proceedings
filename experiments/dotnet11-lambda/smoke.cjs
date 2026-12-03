@@ -47,5 +47,18 @@ async function invoke(method,path,credential,body) {
   assert.equal((await invoke('GET',`/api/proceedings/${item.id}`,token(tenantB))).statusCode,404);
   const invalid=await invoke('POST','/api/proceedings',token(tenantA),{...body,name:''});
   assert.equal(invalid.statusCode,400);
-  console.log('PASS Lambda emulator: autorizacao, isolamento por lista e ID, validacao, preco e datas UTC');
+  const amounts=[0.01,99.99,999999.99];
+  for (const [index,amount] of amounts.entries()) {
+    const result=await invoke('POST','/api/proceedings',token(tenantA),{...body,code:`AMOUNT-${index}`,sessionPrice:amount});
+    assert.equal(result.statusCode,201);
+  }
+  const after=await invoke('GET','/api/proceedings',token(tenantA));
+  assert.equal(after.statusCode,200);
+  const stored=JSON.parse(after.body);
+  assert.equal(stored.length,4);
+  amounts.forEach((amount,index)=>assert.equal(stored.find(record=>record.code===`AMOUNT-${index}`)?.sessionPrice,amount));
+  const otherAfter=await invoke('GET','/api/proceedings',token(tenantB));
+  assert.equal(otherAfter.statusCode,200);
+  assert.equal(JSON.parse(otherAfter.body).length,0);
+  console.log('PASS Lambda emulator: autorizacao, isolamento, validacao, valores decimais e datas UTC');
 })().catch(error=>{console.error(error.message);process.exitCode=1});
