@@ -21,3 +21,7 @@ Em funcao temporaria `provided.al2023` na AWS, sem VPC, sem acesso a Parameter S
 Esta branch permanece experimental. Antes de migrar ambientes, faltam definir runtime e atualizacoes de ICU/.NET, supply chain e seguranca, observabilidade, pipeline, rollback e testes de integracao e isolamento completos. Nao altera dev, homologacao ou producao.
 
 O teste ampliado tambem foi executado usando o conteudo do ZIP e ICU app-local, com MongoDB sintetico em rede Docker isolada. Isso nao substitui testes com MongoDB ou API Gateway no Lambda real nem uma suite completa de valores e culturas.
+
+## CI experimental
+
+A branch experimental possui workflow exclusivo de push que executa testes .NET e do empacotador, publica um binario self-contained e verifica um ZIP sintetico. O workflow nao recebe credenciais AWS, nao envia artefatos e nao implanta ambientes. A imagem `provided.al2023` e os pacotes ICU sao obtidos sem digest/pinning; por isso a execucao nao prova reprodutibilidade nem conformidade de supply chain. Os resultados so podem ser considerados apos verificar o run real no GitHub.

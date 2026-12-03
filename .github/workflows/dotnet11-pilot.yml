@@ -1,0 +1,49 @@
+﻿name: .NET 11 pilot (no deployment)
+
+on:
+  push:
+    branches:
+      - experiment/dotnet11-lambda
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout pilot
+        uses: actions/checkout@v4
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.100
+      - name: Run .NET and packager tests
+        run: |
+          set -euo pipefail
+          dotnet test Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj -c Release
+          python3 -B -m unittest discover -s experiments/dotnet11-lambda -p test_make_zip.py
+      - name: Publish synthetic pilot and validate ZIP
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          container_id=''
+          trap 'if [ -n "$container_id" ]; then docker rm -f "$container_id" >/dev/null 2>&1 || true; fi; rm -rf "$work"' EXIT
+          mkdir -p "$work/publish" "$work/stage/lib"
+          dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o "$work/publish"
+          docker build -f experiments/dotnet11-lambda/Dockerfile -t vyracare-dotnet11-ci-pilot "$work/publish"
+          container_id="$(docker create vyracare-dotnet11-ci-pilot)"
+          docker cp "$container_id:/var/task/." "$work/stage/"
+          docker run --rm --entrypoint /bin/sh -v "$work/stage/lib:/out" vyracare-dotnet11-ci-pilot -c 'for lib in libicudata libicui18n libicuuc; do cp -L "/usr/lib64/$lib.so.67" "/out/$lib.so.67"; done'
+          printf '%s\n' '{"Jwt":{"Issuer":"synthetic","Audience":"synthetic"},"Mongo":{"Database":"synthetic"}}' > "$work/stage/appsettings.json"
+          python3 experiments/dotnet11-lambda/make-zip.py "$work/stage" "$work/pilot.zip"
+          python3 - "$work/pilot.zip" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert archive.testzip() is None
+              assert (archive.getinfo('bootstrap').external_attr >> 16) & 0o777 == 0o755
+          print('Synthetic ZIP integrity and bootstrap permissions verified')
+          PY
