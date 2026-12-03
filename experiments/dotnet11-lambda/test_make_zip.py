@@ -1,0 +1,52 @@
+﻿import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+spec = importlib.util.spec_from_file_location('make_zip', Path(__file__).with_name('make-zip.py'))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.stage = self.root / 'stage'
+        (self.stage / 'lib').mkdir(parents=True)
+        for name in ('bootstrap', 'lib/libicudata.so.67', 'lib/libicui18n.so.67', 'lib/libicuuc.so.67'):
+            (self.stage / name).write_text('synthetic')
+        (self.stage / 'appsettings.json').write_text(json.dumps({'Mongo': {'Database': 'synthetic'}, 'Jwt': {'Issuer': 'synthetic'}}))
+        self.output = self.root / 'pilot.zip'
+
+    def test_builds_archive_with_executable_bootstrap(self):
+        module.build(self.stage, self.output)
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual((archive.getinfo('bootstrap').external_attr >> 16) & 0o777, 0o755)
+
+    def test_rejects_non_synthetic_configuration(self):
+        (self.stage / 'appsettings.json').write_text(json.dumps({'Mongo': {'Database': 'production'}}))
+        with self.assertRaises(ValueError):
+            module.build(self.stage, self.output)
+        self.assertFalse(self.output.exists())
+
+    def test_refuses_existing_archive_and_output_inside_stage(self):
+        self.output.write_text('preserve')
+        with self.assertRaises(ValueError):
+            module.build(self.stage, self.output)
+        self.assertEqual(self.output.read_text(), 'preserve')
+        with self.assertRaises(ValueError):
+            module.build(self.stage, self.stage / 'pilot.zip')
+
+    def test_rejects_symlinks(self):
+        (self.stage / 'link').symlink_to(self.stage / 'bootstrap')
+        with self.assertRaises(ValueError):
+            module.build(self.stage, self.output)
+
+
+if __name__ == '__main__':
+    unittest.main()

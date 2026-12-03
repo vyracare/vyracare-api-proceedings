@@ -1,6 +1,6 @@
-﻿# Piloto .NET 11 em emulador Lambda: NAO PUBLICAR
+# Piloto .NET 11 em emulador Lambda: NAO PUBLICAR
 
-Esta branch e um experimento isolado; nao atualiza a funcao Lambda nem o ambiente AWS. Ela muda o alvo para net11.0 e usa SDK 11.0.100, mas ainda nao possui CI/CD, infraestrutura, estrategia de atualizacao da imagem, auditoria de seguranca, rollback ou teste no Lambda real.
+Esta branch e um experimento isolado; nao atualiza as funcoes nem os ambientes existentes. Ela muda o alvo para net11.0 e usa SDK 11.0.100, mas ainda nao possui CI/CD, infraestrutura permanente, estrategia de atualizacao, auditoria de seguranca ou rollback. O teste em Lambda temporaria e descrito abaixo.
 
 1. Em container com SDK 11, executar `dotnet test Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj -c Release`.
 2. Publicar self-contained linux-x64: `dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o <pasta-publicacao>`.
@@ -8,4 +8,14 @@ Esta branch e um experimento isolado; nao atualiza a funcao Lambda nem o ambient
 4. Executar MongoDB e a imagem em uma rede Docker isolada, configurando `Mongo__ConnectionString=mongodb://mongo:27017`, `Mongo__Database=synthetic`, `Jwt__Key=synthetic-signing-key-do-not-use-for-real`, `Jwt__Issuer=synthetic`, `Jwt__Audience=synthetic`. Expor o emulador apenas em localhost:5096.
 5. Executar `node experiments/dotnet11-lambda/smoke.cjs`. O teste usa somente dados e chave sinteticos, verifica health, ausencia de token, tenant ausente, criacao e isolamento entre dois tenants.
 
-Nunca usar este script contra AWS, dados reais ou com credenciais reais. O sucesso do emulador nao prova desempenho, seguranca ou comportamento de uma funcao implantada no Lambda.
+Nunca usar o script smoke.cjs contra AWS, dados reais ou com credenciais reais. O sucesso do emulador nao prova desempenho, seguranca ou comportamento de uma funcao implantada no Lambda.
+
+## Experimento ZIP em Lambda isolada
+
+O pacote self-contained linux-x64 foi preparado com as bibliotecas ICU 67 (`libicudata`, `libicui18n` e `libicuuc`) extraidas da imagem local baseada em `provided.al2023`, colocadas em `lib/` com sufixo `.so.67`. O ambiente usa `DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU=67`. Essas bibliotecas exigem estrategia de versao e atualizacao de seguranca antes de qualquer uso permanente.
+
+O script `make-zip.py <stage> <novo-arquivo.zip>` cria o ZIP com `bootstrap` executavel e confere alguns requisitos de configuracao sintetica. Essa verificacao nao substitui a revisao de todos os arquivos para evitar dados ou credenciais reais. Execute os testes com `python3 -m unittest discover -s experiments/dotnet11-lambda -p test_make_zip.py`.
+
+Em funcao temporaria `provided.al2023` na AWS, sem VPC, sem acesso a Parameter Store ou banco e com configuracao sintetica, o health retornou 200; acesso protegido sem token retornou 401 e token sintetico sem empresa retornou 403. A funcao, bucket privado, role e logs temporarios foram removidos e sua ausencia verificada. O ZIP do experimento teve 67.890.421 bytes comprimidos e foi enviado via S3, pois supera o limite de upload direto. Esse teste nao cobre API Gateway, banco real ou CRUD entre tenants na AWS; o CRUD entre tenants foi exercitado apenas no emulador local.
+
+Esta branch permanece experimental. Antes de migrar ambientes, faltam definir runtime e atualizacoes de ICU/.NET, supply chain e seguranca, observabilidade, pipeline, rollback e testes de integracao e isolamento completos. Nao altera dev, homologacao ou producao.
