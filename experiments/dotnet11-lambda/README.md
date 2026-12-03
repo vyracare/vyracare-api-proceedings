@@ -6,7 +6,7 @@ Esta branch e um experimento isolado; nao atualiza as funcoes nem os ambientes e
 2. Publicar self-contained linux-x64: `dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o <pasta-publicacao>`.
 3. Construir imagem local com `docker build -f experiments/dotnet11-lambda/Dockerfile -t vyracare-proceedings-dotnet11-pilot <pasta-publicacao>`. A imagem adiciona ICU: a imagem base provided.al2023 nao possui essa biblioteca e a aplicacao aborta sem ela.
 4. Executar MongoDB e a imagem em uma rede Docker isolada, configurando `Mongo__ConnectionString=mongodb://mongo:27017`, `Mongo__Database=synthetic`, `Jwt__Key=synthetic-signing-key-do-not-use-for-real`, `Jwt__Issuer=synthetic`, `Jwt__Audience=synthetic`. Expor o emulador apenas em localhost:5096.
-5. Executar `node experiments/dotnet11-lambda/smoke.cjs`. O teste usa somente dados e chave sinteticos, verifica health, ausencia de token, tenant ausente, criacao e isolamento entre dois tenants.
+5. Executar `node experiments/dotnet11-lambda/smoke.cjs`. O teste usa somente dados e chave sinteticos; verifica health, ausencia de token, tenant ausente, validacao de entrada, criacao, isolamento entre dois tenants por lista e por ID, texto acentuado, valor decimal e datas UTC.
 
 Nunca usar o script smoke.cjs contra AWS, dados reais ou com credenciais reais. O sucesso do emulador nao prova desempenho, seguranca ou comportamento de uma funcao implantada no Lambda.
 
@@ -19,3 +19,5 @@ O script `make-zip.py <stage> <novo-arquivo.zip>` cria o ZIP com `bootstrap` exe
 Em funcao temporaria `provided.al2023` na AWS, sem VPC, sem acesso a Parameter Store ou banco e com configuracao sintetica, o health retornou 200; acesso protegido sem token retornou 401 e token sintetico sem empresa retornou 403. A funcao, bucket privado, role e logs temporarios foram removidos e sua ausencia verificada. O ZIP do experimento teve 67.890.421 bytes comprimidos e foi enviado via S3, pois supera o limite de upload direto. Esse teste nao cobre API Gateway, banco real ou CRUD entre tenants na AWS; o CRUD entre tenants foi exercitado apenas no emulador local.
 
 Esta branch permanece experimental. Antes de migrar ambientes, faltam definir runtime e atualizacoes de ICU/.NET, supply chain e seguranca, observabilidade, pipeline, rollback e testes de integracao e isolamento completos. Nao altera dev, homologacao ou producao.
+
+O teste ampliado tambem foi executado usando o conteudo do ZIP e ICU app-local, com MongoDB sintetico em rede Docker isolada. Isso nao substitui testes com MongoDB ou API Gateway no Lambda real nem uma suite completa de valores e culturas.
