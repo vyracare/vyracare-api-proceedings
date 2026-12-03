@@ -24,4 +24,4 @@ O teste ampliado tambem foi executado usando o conteudo do ZIP e ICU app-local, 
 
 ## CI experimental
 
-A branch experimental possui workflow exclusivo de push que executa testes .NET e do empacotador, publica um binario self-contained e verifica um ZIP sintetico. O workflow nao recebe credenciais AWS, nao envia artefatos e nao implanta ambientes. A imagem `provided.al2023` e os pacotes ICU sao obtidos sem digest/pinning; por isso a execucao nao prova reprodutibilidade nem conformidade de supply chain. Os resultados so podem ser considerados apos verificar o run real no GitHub.
+A branch experimental possui workflow exclusivo de push que executa testes .NET e do empacotador, publica um binario self-contained e verifica um ZIP sintetico. O workflow nao recebe credenciais AWS, nao envia artefatos e nao implanta ambientes. A imagem `provided.al2023` e a versao do pacote ICU estao fixadas no Dockerfile; isso nao fixa todas as dependencias nem comprova reprodutibilidade ou seguranca. A atualizacao deliberada dos pins e a auditoria de vulnerabilidades permanecem obrigatorias. Os resultados so podem ser considerados apos verificar o run real no GitHub.
