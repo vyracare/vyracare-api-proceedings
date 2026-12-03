@@ -40,6 +40,10 @@ jobs:
           mkdir -p "$work/publish" "$work/stage/lib"
           dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o "$work/publish"
           docker build -f experiments/dotnet11-lambda/Dockerfile -t vyracare-dotnet11-ci-pilot "$work/publish"
+          # Fail closed on high/critical findings and scanner/database errors.
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
+            image --no-progress --scanners vuln --severity HIGH,CRITICAL --exit-code 1 vyracare-dotnet11-ci-pilot
           container_id="$(docker create vyracare-dotnet11-ci-pilot)"
           docker cp "$container_id:/var/task/." "$work/stage/"
           docker run --rm --entrypoint /bin/sh -v "$work/stage/lib:/out" vyracare-dotnet11-ci-pilot -c 'for lib in libicudata libicui18n libicuuc; do cp -L "/usr/lib64/$lib.so.67" "/out/$lib.so.67"; done'
