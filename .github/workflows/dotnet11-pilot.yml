@@ -97,6 +97,17 @@ jobs:
               assert (archive.getinfo('bootstrap').external_attr >> 16) & 0o777 == 0o755
           print('Synthetic ZIP integrity and bootstrap permissions verified')
           PY
+          pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/pilot.zip" -ValidateOnly
+          python3 - "$work/invalid.zip" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+              archive.writestr('appsettings.json', '{"Jwt":{"Issuer":"real"}}')
+          PY
+          if pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/invalid.zip" -ValidateOnly; then
+            echo 'Invalid pilot ZIP was accepted' >&2
+            exit 1
+          fi
       - name: Retain synthetic pilot image SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
