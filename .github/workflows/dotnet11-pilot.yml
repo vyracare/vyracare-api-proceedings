@@ -100,6 +100,12 @@ jobs:
           pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/pilot.zip" -ValidateOnly
           python3 experiments/dotnet11-lambda/package_manifest.py create "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
           python3 experiments/dotnet11-lambda/package_manifest.py verify "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
+          docker run --rm --network none --entrypoint rpm vyracare-dotnet11-ci-pilot \
+            -q --qf '%{NAME}|%{VERSION}|%{RELEASE}|%{ARCH}|%{SOURCERPM}|%{LICENSE}\n' libicu > "$work/icu-rpm.txt"
+          docker run --rm --network none --entrypoint sha256sum vyracare-dotnet11-ci-pilot \
+            /usr/lib64/libicudata.so.67 /usr/lib64/libicui18n.so.67 /usr/lib64/libicuuc.so.67 > "$work/icu-sha256.txt"
+          python3 experiments/dotnet11-lambda/icu_evidence.py "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json" \
+            "$work/icu-rpm.txt" "$work/icu-sha256.txt" "$RUNNER_TEMP/dotnet11-pilot-icu-evidence.json"
           mkdir "$work/zip-content"
           python3 - "$work/pilot.zip" "$work/zip-content" <<'PY'
           import sys
@@ -148,5 +154,12 @@ jobs:
         with:
           name: dotnet11-pilot-zip-sbom
           path: ${{ runner.temp }}/dotnet11-pilot-zip.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic pilot ICU evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-icu-evidence
+          path: ${{ runner.temp }}/dotnet11-pilot-icu-evidence.json
           if-no-files-found: error
           retention-days: 7
