@@ -17,7 +17,11 @@ def build(stage: Path, output: Path) -> None:
         if not (stage / item).is_file():
             raise ValueError(f'Missing {item}')
     config = json.loads((stage / 'appsettings.json').read_text(encoding='utf-8-sig'))
-    if config.get('Mongo', {}).get('Database') != 'synthetic' or config.get('Jwt', {}).get('Issuer') != 'synthetic' or 'Parameters' in config or 'Secrets' in config or 'Key' in config.get('Jwt', {}):
+    if (config.get('Mongo', {}).get('Database') != 'synthetic'
+            or config.get('Jwt', {}).get('Issuer') != 'synthetic'
+            or config.get('Jwt', {}).get('Audience') != 'synthetic'
+            or 'Parameters' in config or 'Secrets' in config
+            or 'Key' in config.get('Jwt', {}) or 'ConnectionString' in config.get('Mongo', {})):
         raise ValueError('Only synthetic configuration without credentials is permitted')
     files = []
     for root, dirs, names in os.walk(stage, followlinks=False):
@@ -27,6 +31,8 @@ def build(stage: Path, output: Path) -> None:
         for name in names:
             file = Path(root) / name
             relative = file.relative_to(stage).as_posix()
+            if name != 'appsettings.json' and name.startswith('appsettings.') and name.endswith('.json'):
+                raise ValueError('Additional appsettings files are not permitted')
             if relative != 'Dockerfile.zip-pilot':
                 files.append((file, relative))
     if sum(file.stat().st_size for file, _ in files) > 250 * 1024 * 1024:

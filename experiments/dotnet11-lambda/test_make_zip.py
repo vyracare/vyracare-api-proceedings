@@ -19,7 +19,7 @@ class PackageTest(unittest.TestCase):
         (self.stage / 'lib').mkdir(parents=True)
         for name in ('bootstrap', 'lib/libicudata.so.67', 'lib/libicui18n.so.67', 'lib/libicuuc.so.67'):
             (self.stage / name).write_text('synthetic')
-        (self.stage / 'appsettings.json').write_text(json.dumps({'Mongo': {'Database': 'synthetic'}, 'Jwt': {'Issuer': 'synthetic'}}))
+        (self.stage / 'appsettings.json').write_text(json.dumps({'Mongo': {'Database': 'synthetic'}, 'Jwt': {'Issuer': 'synthetic', 'Audience': 'synthetic'}}))
         self.output = self.root / 'pilot.zip'
 
     def test_builds_archive_with_executable_bootstrap(self):
@@ -41,6 +41,22 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.output.read_text(), 'preserve')
         with self.assertRaises(ValueError):
             module.build(self.stage, self.stage / 'pilot.zip')
+
+    def test_rejects_connection_string_and_wrong_audience(self):
+        for mongo, audience in (({'Database': 'synthetic', 'ConnectionString': 'mongodb://example'}, 'synthetic'),
+                                ({'Database': 'synthetic'}, 'other')):
+            with self.subTest(mongo=mongo, audience=audience):
+                config = {'Mongo': mongo, 'Jwt': {'Issuer': 'synthetic', 'Audience': audience}}
+                (self.stage / 'appsettings.json').write_text(json.dumps(config))
+                with self.assertRaises(ValueError):
+                    module.build(self.stage, self.output)
+                self.assertFalse(self.output.exists())
+
+    def test_rejects_additional_appsettings_file(self):
+        (self.stage / 'appsettings.Production.json').write_text('{}')
+        with self.assertRaises(ValueError):
+            module.build(self.stage, self.output)
+        self.assertFalse(self.output.exists())
 
     def test_rejects_symlinks(self):
         (self.stage / 'link').symlink_to(self.stage / 'bootstrap')
