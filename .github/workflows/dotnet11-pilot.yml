@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           dotnet test Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj -c Release
-          python3 -B -m unittest discover -s experiments/dotnet11-lambda -p test_make_zip.py
+          python3 -B -m unittest discover -s experiments/dotnet11-lambda -p 'test_*.py'
       - name: Publish synthetic pilot and validate ZIP
         run: |
           set -euo pipefail
@@ -98,6 +98,8 @@ jobs:
           print('Synthetic ZIP integrity and bootstrap permissions verified')
           PY
           pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/pilot.zip" -ValidateOnly
+          python3 experiments/dotnet11-lambda/package_manifest.py create "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
+          python3 experiments/dotnet11-lambda/package_manifest.py verify "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
           python3 - "$work/invalid.zip" <<'PY'
           import sys
           import zipfile
@@ -113,5 +115,12 @@ jobs:
         with:
           name: dotnet11-pilot-image-sbom
           path: ${{ runner.temp }}/dotnet11-pilot-image.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic pilot ZIP hash inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-zip-inventory
+          path: ${{ runner.temp }}/dotnet11-pilot-zip-inventory.json
           if-no-files-found: error
           retention-days: 7
