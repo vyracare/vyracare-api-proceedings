@@ -100,6 +100,25 @@ jobs:
           pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/pilot.zip" -ValidateOnly
           python3 experiments/dotnet11-lambda/package_manifest.py create "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
           python3 experiments/dotnet11-lambda/package_manifest.py verify "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
+          mkdir "$work/zip-content"
+          python3 - "$work/pilot.zip" "$work/zip-content" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extractall(sys.argv[2])
+          PY
+          docker run --rm --network none -v "$work/zip-content:/scan:ro" -v "$RUNNER_TEMP:/output" \
+            aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
+            fs --quiet --format cyclonedx --output /output/dotnet11-pilot-zip.cdx.json /scan
+          python3 - "$RUNNER_TEMP/dotnet11-pilot-zip.cdx.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding='utf-8') as stream:
+              sbom = json.load(stream)
+          assert sbom.get('bomFormat') == 'CycloneDX'
+          assert any(component.get('name') == 'MongoDB.Driver' for component in sbom.get('components', [])), 'Missing expected .NET dependency'
+          print('ZIP SBOM contains', len(sbom['components']), 'detected components')
+          PY
           python3 - "$work/invalid.zip" <<'PY'
           import sys
           import zipfile
@@ -122,5 +141,12 @@ jobs:
         with:
           name: dotnet11-pilot-zip-inventory
           path: ${{ runner.temp }}/dotnet11-pilot-zip-inventory.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic pilot ZIP component inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-zip-sbom
+          path: ${{ runner.temp }}/dotnet11-pilot-zip.cdx.json
           if-no-files-found: error
           retention-days: 7
