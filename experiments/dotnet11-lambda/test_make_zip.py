@@ -1,5 +1,6 @@
 ﻿import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -33,6 +34,15 @@ class PackageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.build(self.stage, self.output)
         self.assertFalse(self.output.exists())
+
+    def test_archive_does_not_depend_on_input_file_timestamps(self):
+        module.build(self.stage, self.output)
+        for file in self.stage.rglob('*'):
+            if file.is_file():
+                os.utime(file, (1700000000, 1700000000))
+        second = self.root / 'second.zip'
+        module.build(self.stage, second)
+        self.assertEqual(self.output.read_bytes(), second.read_bytes())
 
     def test_refuses_existing_archive_and_output_inside_stage(self):
         self.output.write_text('preserve')

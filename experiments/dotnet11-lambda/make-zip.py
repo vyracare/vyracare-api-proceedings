@@ -42,7 +42,8 @@ def build(stage: Path, output: Path) -> None:
         with zipfile.ZipFile(output, mode='x', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             created = True
             for file, relative in sorted(files, key=lambda item: item[1]):
-                info = zipfile.ZipInfo.from_file(file, relative)
+                # ZIP timestamps must not depend on the build machine's filesystem.
+                info = zipfile.ZipInfo(relative, date_time=(1980, 1, 1, 0, 0, 0))
                 info.create_system = 3
                 info.external_attr = (stat.S_IFREG | (0o755 if relative == 'bootstrap' else 0o644)) << 16
                 info.compress_type = zipfile.ZIP_DEFLATED
