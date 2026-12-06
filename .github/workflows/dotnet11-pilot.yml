@@ -78,7 +78,7 @@ jobs:
             -v "$work/publish:/app:ro" -v "$work/stage/appsettings.json:/app/appsettings.json:ro" -w /app \
             -e 'ASPNETCORE_URLS=http://+:8080' -e 'Jwt__Key=synthetic-signing-key-do-not-use-for-real' \
             -e 'Jwt__Issuer=synthetic' -e 'Jwt__Audience=synthetic' \
-            -e 'Mongo__ConnectionString=mongodb://mongo:27017' -e 'Mongo__Database=synthetic' \
+            -e 'Mongo__ConnectionString=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
             --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
           ready=false
           for attempt in $(seq 1 30); do
@@ -88,6 +88,19 @@ jobs:
           if [ "$ready" != true ]; then docker logs "$test_api"; exit 1; fi
           docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
             node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/concurrency-smoke.cjs
+          docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+            node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/mongo-recovery-smoke.cjs available
+          docker stop "$test_mongo" >/dev/null
+          docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+            node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/mongo-recovery-smoke.cjs unavailable
+          docker start "$test_mongo" >/dev/null
+          recovered=false
+          for attempt in $(seq 1 8); do
+            if docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+              node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/mongo-recovery-smoke.cjs available; then recovered=true; break; fi
+            sleep 2
+          done
+          if [ "$recovered" != true ]; then docker logs "$test_api"; exit 1; fi
           python3 experiments/dotnet11-lambda/make-zip.py "$work/stage" "$work/pilot.zip"
           python3 - "$work/pilot.zip" <<'PY'
           import sys
