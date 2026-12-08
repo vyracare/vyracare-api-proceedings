@@ -21,7 +21,8 @@ class RuntimeZipTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.package = Path(self.temp.name) / 'package.zip'
-        self.files = {'bootstrap': ELF, 'App.runtimeconfig.json': json.dumps(CONFIG).encode()}
+        self.files = {'bootstrap': ELF, 'App.dll': b'assembly', 'App.deps.json': b'{}',
+                      'App.runtimeconfig.json': json.dumps(CONFIG).encode()}
         self.files.update({name: ELF for name in (*module.ICU, *module.RUNTIME_LIBRARIES)})
 
     def create(self, mode=0o755, extra=()):
@@ -45,6 +46,15 @@ class RuntimeZipTest(unittest.TestCase):
         self.create(mode=0o644)
         with self.assertRaisesRegex(ValueError, 'executable'):
             module.validate(self.package, 'App')
+
+    def test_rejects_missing_application_artifacts(self):
+        for name in ('App.dll', 'App.deps.json'):
+            with self.subTest(name=name):
+                data = self.files.pop(name)
+                self.create()
+                with self.assertRaisesRegex(ValueError, 'Missing runtime file'):
+                    module.validate(self.package, 'App')
+                self.files[name] = data
 
     def test_rejects_wrong_architecture_and_framework(self):
         self.files['bootstrap'] = b'not an ELF'

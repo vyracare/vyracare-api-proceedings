@@ -42,7 +42,8 @@ def validate(package, assembly):
                     ':' in name or any(part in ('', '.', '..') for part in name.split('/')) or
                     stat.S_ISLNK(mode) or item.flag_bits & 1):
                 raise ValueError('Unsafe ZIP entry')
-        required = ('bootstrap', f'{assembly}.runtimeconfig.json', *ICU, *RUNTIME_LIBRARIES)
+        required = ('bootstrap', f'{assembly}.dll', f'{assembly}.deps.json',
+                    f'{assembly}.runtimeconfig.json', *ICU, *RUNTIME_LIBRARIES)
         if any(name not in names for name in required):
             raise ValueError('Missing runtime file')
         bootstrap = archive.getinfo('bootstrap')
