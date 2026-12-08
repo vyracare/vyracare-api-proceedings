@@ -1,0 +1,23 @@
+name: Validate generic CI SDK selection
+on:
+  push:
+    branches: [experiment/dotnet11-lambda]
+    paths: [.github/workflows/pilot-generic-ci-sdk.yml]
+permissions:
+  contents: read
+jobs:
+  dotnet10-default:
+    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-generic-dot-net.yml@08967dc80a056679707799500dd95d8d17a8fd07
+    with:
+      branch-name: develop
+      project-path: Vyracare.Api.Proceedings.csproj
+      test-project-path: Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj
+    secrets: inherit
+  dotnet11-opt-in:
+    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-generic-dot-net.yml@08967dc80a056679707799500dd95d8d17a8fd07
+    with:
+      branch-name: experiment/dotnet11-lambda
+      project-path: Vyracare.Api.Proceedings.csproj
+      test-project-path: Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj
+      dotnet-sdk-version: 11.0.100
+    secrets: inherit
