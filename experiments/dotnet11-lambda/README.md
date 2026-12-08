@@ -16,6 +16,8 @@ O pacote self-contained linux-x64 foi preparado com as bibliotecas ICU 67 (`libi
 
 O script `make-zip.py <stage> <novo-arquivo.zip>` cria o ZIP com `bootstrap` executavel e confere alguns requisitos de configuracao sintetica. Essa verificacao nao substitui a revisao de todos os arquivos para evitar dados ou credenciais reais. Execute os testes com `python3 -m unittest discover -s experiments/dotnet11-lambda -p test_make_zip.py`.
 
+`validate_runtime_zip.py <arquivo.zip> <nome-do-assembly>` verifica estrutura, limite descompactado, caminhos, bootstrap executável, cabeçalhos ELF x86-64, bibliotecas do runtime e ICU, configuração self-contained .NET 11 e CRC. É uma verificação estrutural: não executa o pacote, não comprova conteúdo completo dos binários, autenticidade, ausência de segredos ou vulnerabilidades, nem autoriza deploy. O empacotador permanece limitado a configuração sintética.
+
 Em funcao temporaria `provided.al2023` na AWS, sem VPC, sem acesso a Parameter Store ou banco e com configuracao sintetica, o health retornou 200; acesso protegido sem token retornou 401 e token sintetico sem empresa retornou 403. A funcao, bucket privado, role e logs temporarios foram removidos e sua ausencia verificada. O ZIP do experimento teve 67.890.421 bytes comprimidos e foi enviado via S3, pois supera o limite de upload direto. Esse teste nao cobre API Gateway, banco real ou CRUD entre tenants na AWS; o CRUD entre tenants foi exercitado apenas no emulador local.
 
 Esta branch permanece experimental. Antes de migrar ambientes, faltam definir runtime e atualizacoes de ICU/.NET, supply chain e seguranca, observabilidade, pipeline, rollback e testes de integracao e isolamento completos. Nao altera dev, homologacao ou producao.
