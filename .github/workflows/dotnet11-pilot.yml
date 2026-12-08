@@ -71,14 +71,15 @@ jobs:
           docker cp "$container_id:/var/task/." "$work/stage/"
           docker run --rm --entrypoint /bin/sh -v "$work/stage/lib:/out" vyracare-dotnet11-ci-pilot -c 'for lib in libicudata libicui18n libicuuc; do cp -L "/usr/lib64/$lib.so.67" "/out/$lib.so.67"; done'
           printf '%s\n' '{"Jwt":{"Issuer":"synthetic","Audience":"synthetic"},"Mongo":{"Database":"synthetic"}}' > "$work/stage/appsettings.json"
+          printf '%s\n' '{"Jwt":{"Issuer":"different-default","Audience":"different-default"},"Mongo":{"Database":"synthetic"}}' > "$work/legacy-env-defaults.json"
           test_network="dotnet11-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           docker network create "$test_network" >/dev/null
           test_mongo="$(docker run -d --network "$test_network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
           test_api="$(docker run -d --network "$test_network" -p 127.0.0.1:5098:8080 \
-            -v "$work/publish:/app:ro" -v "$work/stage/appsettings.json:/app/appsettings.json:ro" -w /app \
-            -e 'ASPNETCORE_URLS=http://+:8080' -e 'Jwt__Key=synthetic-signing-key-do-not-use-for-real' \
-            -e 'Jwt__Issuer=synthetic' -e 'Jwt__Audience=synthetic' \
-            -e 'Mongo__ConnectionString=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
+            -v "$work/publish:/app:ro" -v "$work/legacy-env-defaults.json:/app/appsettings.json:ro" -w /app \
+            -e 'ASPNETCORE_URLS=http://+:8080' -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
+            -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+            -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
             --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
           ready=false
           for attempt in $(seq 1 30); do
