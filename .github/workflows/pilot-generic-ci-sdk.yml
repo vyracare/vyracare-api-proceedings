@@ -7,14 +7,14 @@ permissions:
   contents: read
 jobs:
   dotnet10-default:
-    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-generic-dot-net.yml@ca7800f345a51eb241c51611e9497fed3361c316
+    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-generic-dot-net.yml@15b8c6ff4adbb4f274d9268f75e5f7ac88c65c4e
     with:
       branch-name: develop
       project-path: Vyracare.Api.Proceedings.csproj
       test-project-path: Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj
     secrets: inherit
   dotnet11-opt-in:
-    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-generic-dot-net.yml@ca7800f345a51eb241c51611e9497fed3361c316
+    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-generic-dot-net.yml@15b8c6ff4adbb4f274d9268f75e5f7ac88c65c4e
     with:
       branch-name: experiment/dotnet11-lambda
       project-path: Vyracare.Api.Proceedings.csproj
