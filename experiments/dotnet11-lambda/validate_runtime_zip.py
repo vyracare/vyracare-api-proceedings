@@ -38,7 +38,7 @@ def validate(package, assembly):
             name = item.filename
             path = PurePosixPath(name)
             mode = item.external_attr >> 16
-            if (item.is_dir() or '\\' in name or path.is_absolute() or
+            if (item.is_dir() or '\\' in item.orig_filename or path.is_absolute() or
                     ':' in name or any(part in ('', '.', '..') for part in name.split('/')) or
                     stat.S_ISLNK(mode) or item.flag_bits & 1):
                 raise ValueError('Unsafe ZIP entry')

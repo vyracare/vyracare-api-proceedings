@@ -29,6 +29,9 @@ class RuntimeZipTest(unittest.TestCase):
         with zipfile.ZipFile(self.package, 'w') as archive:
             for name, data in [*self.files.items(), *extra]:
                 info = zipfile.ZipInfo(name)
+                # ZipInfo normalizes OS separators on Windows; preserve the malicious
+                # name to test an archive actually containing a backslash.
+                info.filename = name
                 info.create_system = 3
                 info.external_attr = (stat.S_IFREG | (mode if name == 'bootstrap' else 0o644)) << 16
                 archive.writestr(info, data)

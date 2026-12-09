@@ -69,7 +69,12 @@ class PackageTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_rejects_symlinks(self):
-        (self.stage / 'link').symlink_to(self.stage / 'bootstrap')
+        try:
+            (self.stage / 'link').symlink_to(self.stage / 'bootstrap')
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Creating a symlink requires Windows developer mode or permission')
+            raise
         with self.assertRaises(ValueError):
             module.build(self.stage, self.output)
 
