@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: vyracare/vyracare-infra-pipes-dot-net
-          ref: ff762972b99f463d37008ac7ac3a402851427b79
+          ref: 1a56b6581894f06438a9675a0de0ee680c63cf1b
           path: experimental-infra
           persist-credentials: false
       - name: Set up Terraform for mocked compatibility test
@@ -115,6 +115,9 @@ jobs:
           if [ "$recovered" != true ]; then docker logs "$test_api"; exit 1; fi
           python3 experiments/dotnet11-lambda/make-zip.py "$work/stage" "$work/pilot.zip"
           python3 experiments/dotnet11-lambda/validate_runtime_zip.py "$work/pilot.zip" Vyracare.Api.Proceedings
+          python3 experimental-infra/infra-generic/stage_dotnet11_synthetic.py "$work/publish" "$work/stage/lib" "$work/reusable-stage" Vyracare.Api.Proceedings
+          python3 experiments/dotnet11-lambda/make-zip.py "$work/reusable-stage" "$work/reusable.zip"
+          python3 experiments/dotnet11-lambda/package_manifest.py compare "$work/pilot.zip" "$work/reusable.zip"
           python3 - "$work/pilot.zip" <<'PY'
           import sys
           import zipfile
