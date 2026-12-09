@@ -150,6 +150,7 @@ jobs:
             terraform test -no-color -test-directory=tests/package-compat -var="lambda_source_dir=$work/zip-content"
           )
           python3 experiments/dotnet11-lambda/validate_runtime_zip.py experimental-infra/infra-generic/lambda.zip Vyracare.Api.Proceedings
+          python3 experiments/dotnet11-lambda/package_manifest.py compare "$work/pilot.zip" experimental-infra/infra-generic/lambda.zip
           docker run --rm --network none -v "$work/zip-content:/scan:ro" -v "$RUNNER_TEMP:/output" \
             aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
             fs --quiet --format cyclonedx --output /output/dotnet11-pilot-zip.cdx.json /scan

@@ -31,17 +31,21 @@ def inventory(package):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4 or sys.argv[1] not in ('create', 'verify'):
-        raise SystemExit('Usage: package_manifest.py create|verify ZIP MANIFEST')
+    if len(sys.argv) != 4 or sys.argv[1] not in ('create', 'verify', 'compare'):
+        raise SystemExit('Usage: package_manifest.py create|verify ZIP MANIFEST | compare ZIP ZIP')
     mode, package, manifest = sys.argv[1:]
     current = inventory(package)
     if mode == 'create':
         with open(manifest, 'x', encoding='utf-8') as output:
             json.dump(current, output, indent=2, ensure_ascii=False)
             output.write('\n')
-    else:
+    elif mode == 'verify':
         with open(manifest, encoding='utf-8') as source:
             expected = json.load(source)
         if current != expected:
             raise SystemExit('Package inventory verification failed')
         print('Package inventory verified')
+    else:
+        if current['files'] != inventory(manifest)['files']:
+            raise SystemExit('Package contents differ')
+        print('Package contents match')

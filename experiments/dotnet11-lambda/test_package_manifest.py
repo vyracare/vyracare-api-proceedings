@@ -13,6 +13,21 @@ spec.loader.exec_module(module)
 
 
 class InventoryTest(unittest.TestCase):
+    def test_compare_accepts_same_contents_and_rejects_changed_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = Path(directory) / 'first.zip', Path(directory) / 'second.zip'
+            script = Path(__file__).with_name('package_manifest.py')
+            with zipfile.ZipFile(first, 'w', compression=zipfile.ZIP_STORED) as archive:
+                archive.writestr('bootstrap', b'synthetic')
+            with zipfile.ZipFile(second, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('bootstrap', b'synthetic')
+            result = subprocess.run([sys.executable, script, 'compare', first, second], capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            with zipfile.ZipFile(second, 'w') as archive:
+                archive.writestr('bootstrap', b'changed')
+            result = subprocess.run([sys.executable, script, 'compare', first, second], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+
     def test_inventory_changes_when_package_content_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory) / 'pilot.zip'
