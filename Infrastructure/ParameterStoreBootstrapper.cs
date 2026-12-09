@@ -1,6 +1,7 @@
 using Amazon.SimpleSystemsManagement;
 using Amazon.SimpleSystemsManagement.Model;
 using Microsoft.Extensions.Configuration;
+using System.Collections;
 using System.Text.Json;
 
 namespace Vyracare.Api.Proceedings.Infrastructure;
@@ -15,6 +16,14 @@ public static class ParameterStoreBootstrapper
     /// </summary>
     public static async Task ApplyAsync(ConfigurationManager configuration)
     {
+        var environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+            .Select(entry => new KeyValuePair<string, string?>((string)entry.Key, entry.Value?.ToString()));
+        var aliases = LegacyEnvironmentAliases.Read(environment);
+        if (aliases.Count > 0)
+        {
+            configuration.AddInMemoryCollection(aliases);
+        }
+
         var overrides = new Dictionary<string, string?>();
 
         await TryAddParameterValueAsync(
