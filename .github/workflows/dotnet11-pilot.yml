@@ -20,6 +20,17 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.100
+      - name: Checkout experimental Terraform guard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vyracare/vyracare-infra-pipes-dot-net
+          ref: d0bd9d38b07ff9cb0627fce7f94830c1f40235c9
+          path: experimental-infra
+          persist-credentials: false
+      - name: Set up Terraform for mocked compatibility test
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.15.6
       - name: Audit direct and transitive NuGet dependencies
         run: |
           set -euo pipefail
@@ -128,6 +139,13 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as archive:
               archive.extractall(sys.argv[2])
           PY
+          mkdir -p experimental-infra/infra-generic/tests/package-compat
+          cp experiments/dotnet11-lambda/terraform-package-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
+          (
+            cd experimental-infra/infra-generic
+            terraform init -backend=false -input=false -lockfile=readonly -no-color
+            terraform test -no-color -test-directory=tests/package-compat -var="lambda_source_dir=$work/zip-content"
+          )
           docker run --rm --network none -v "$work/zip-content:/scan:ro" -v "$RUNNER_TEMP:/output" \
             aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
             fs --quiet --format cyclonedx --output /output/dotnet11-pilot-zip.cdx.json /scan
