@@ -22,3 +22,9 @@ jobs:
       dotnet-sdk-version: 11.0.100
       self-contained: true
     secrets: inherit
+  dotnet11-synthetic-package:
+    uses: vyracare/vyracare-infra-pipes-dot-net/.github/workflows/ci-dotnet11-synthetic.yml@1a93ce6420147d190b1b57928a86e3281e999158
+    with:
+      project-path: Vyracare.Api.Proceedings.csproj
+      assembly-name: Vyracare.Api.Proceedings
+      infrastructure-revision: 1a93ce6420147d190b1b57928a86e3281e999158
