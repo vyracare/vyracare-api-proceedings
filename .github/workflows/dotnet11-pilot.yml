@@ -136,16 +136,20 @@ jobs:
           python3 - "$work/pilot.zip" "$work/zip-content" <<'PY'
           import sys
           import zipfile
+          import os
           with zipfile.ZipFile(sys.argv[1]) as archive:
               archive.extractall(sys.argv[2])
+          os.chmod(os.path.join(sys.argv[2], 'bootstrap'), 0o755)
           PY
           mkdir -p experimental-infra/infra-generic/tests/package-compat
           cp experiments/dotnet11-lambda/terraform-package-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
+          cp experiments/dotnet11-lambda/terraform-archive-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
           (
             cd experimental-infra/infra-generic
             terraform init -backend=false -input=false -lockfile=readonly -no-color
             terraform test -no-color -test-directory=tests/package-compat -var="lambda_source_dir=$work/zip-content"
           )
+          python3 experiments/dotnet11-lambda/validate_runtime_zip.py experimental-infra/infra-generic/lambda.zip Vyracare.Api.Proceedings
           docker run --rm --network none -v "$work/zip-content:/scan:ro" -v "$RUNNER_TEMP:/output" \
             aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
             fs --quiet --format cyclonedx --output /output/dotnet11-pilot-zip.cdx.json /scan
