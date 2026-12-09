@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: vyracare/vyracare-infra-pipes-dot-net
-          ref: ec74c445422d622ab23c8f6cb304cc7016d0a949
+          ref: 4f2484166302e413daefc308b54b556f7845ec88
           path: experimental-infra
           persist-credentials: false
       - name: Set up Terraform for mocked compatibility test
@@ -141,6 +141,7 @@ jobs:
               archive.extractall(sys.argv[2])
           os.chmod(os.path.join(sys.argv[2], 'bootstrap'), 0o755)
           PY
+          python3 experimental-infra/infra-generic/validate_dotnet11_publish.py "$work/zip-content" Vyracare.Api.Proceedings
           mkdir -p experimental-infra/infra-generic/tests/package-compat
           cp experiments/dotnet11-lambda/terraform-package-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
           cp experiments/dotnet11-lambda/terraform-archive-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
