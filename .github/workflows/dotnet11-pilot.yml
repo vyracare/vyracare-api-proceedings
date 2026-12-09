@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: vyracare/vyracare-infra-pipes-dot-net
-          ref: 4f2484166302e413daefc308b54b556f7845ec88
+          ref: ff762972b99f463d37008ac7ac3a402851427b79
           path: experimental-infra
           persist-credentials: false
       - name: Set up Terraform for mocked compatibility test
