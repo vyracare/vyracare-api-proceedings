@@ -1,6 +1,6 @@
 # Piloto .NET 11 em emulador Lambda: NAO PUBLICAR
 
-Esta branch e um experimento isolado; nao atualiza as funcoes nem os ambientes existentes. Ela muda o alvo para net11.0 e usa SDK 11.0.100, mas ainda nao possui CI/CD, infraestrutura permanente, estrategia de atualizacao, auditoria de seguranca ou rollback. O teste em Lambda temporaria e descrito abaixo.
+Esta branch e um experimento isolado; nao atualiza as funcoes nem os ambientes existentes. Ela muda o alvo para net11.0 e usa SDK 11.0.101. A CI experimental executa testes e verificacoes isoladas; infraestrutura permanente, estrategia de atualizacao, validacao de seguranca e rollback operacional ainda precisam ser concluidos. O teste em Lambda temporaria e descrito abaixo.
 
 1. Em container com SDK 11, executar `dotnet test Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj -c Release`.
 2. Publicar self-contained linux-x64: `dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o <pasta-publicacao>`.

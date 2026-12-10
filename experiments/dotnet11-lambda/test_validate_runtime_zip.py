@@ -12,8 +12,8 @@ spec.loader.exec_module(module)
 
 ELF = b'\x7fELF\x02\x01' + b'\x00' * 12 + b'\x3e\x00' + b'\x00' * 8
 CONFIG = {'runtimeOptions': {'tfm': 'net11.0', 'includedFrameworks': [
-    {'name': 'Microsoft.NETCore.App', 'version': '11.0.0'},
-    {'name': 'Microsoft.AspNetCore.App', 'version': '11.0.0'}]}}
+    {'name': 'Microsoft.NETCore.App', 'version': '11.0.1'},
+    {'name': 'Microsoft.AspNetCore.App', 'version': '11.0.1'}]}}
 
 
 class RuntimeZipTest(unittest.TestCase):
@@ -39,6 +39,17 @@ class RuntimeZipTest(unittest.TestCase):
     def test_accepts_structurally_valid_self_contained_zip(self):
         self.create()
         self.assertEqual(module.validate(self.package, 'App')['entries'], len(self.files))
+
+    def test_rejects_unpatched_runtime_frameworks(self):
+        for name in ('Microsoft.NETCore.App', 'Microsoft.AspNetCore.App'):
+            config = json.loads(json.dumps(CONFIG))
+            for framework in config['runtimeOptions']['includedFrameworks']:
+                if framework['name'] == name:
+                    framework['version'] = '11.0.0'
+            self.files['App.runtimeconfig.json'] = json.dumps(config).encode()
+            self.create()
+            with self.assertRaisesRegex(ValueError, 'security baseline'):
+                module.validate(self.package, 'App')
 
     def test_rejects_missing_runtime_or_non_executable_bootstrap(self):
         del self.files['libcoreclr.so']
@@ -93,7 +104,7 @@ class RuntimeZipTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unsafe'):
             module.validate(self.package, 'App')
         bad = json.loads(json.dumps(CONFIG))
-        bad['runtimeOptions']['includedFrameworks'].append({'name': 'Microsoft.NETCore.App', 'version': '11.0.0'})
+        bad['runtimeOptions']['includedFrameworks'].append({'name': 'Microsoft.NETCore.App', 'version': '11.0.1'})
         self.files['App.runtimeconfig.json'] = json.dumps(bad).encode()
         self.create()
         with self.assertRaisesRegex(ValueError, 'framework'):
