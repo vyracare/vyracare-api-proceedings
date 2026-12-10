@@ -1,0 +1,61 @@
+﻿name: Patched .NET 10 runtime pilot (no deployment)
+on:
+  push:
+    branches: [experiment/proceedings-dotnet10-patched]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+      - name: Build and test API with patched self-contained runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          network="patched-runtime-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          api=''
+          mongo=''
+          cleanup() {
+            for id in "$api" "$mongo"; do if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi; done
+            docker network rm "$network" >/dev/null 2>&1 || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          dotnet test Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj -c Release
+          dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -p:RuntimeFrameworkVersion=10.0.16 -o "$work/app"
+          python3 - "$work/app/Vyracare.Api.Proceedings.runtimeconfig.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding='utf-8') as stream: config=json.load(stream)['runtimeOptions']
+          frameworks={item['name']:item['version'] for item in config.get('includedFrameworks', [])}
+          assert frameworks.get('Microsoft.NETCore.App') == '10.0.16', frameworks
+          assert frameworks.get('Microsoft.AspNetCore.App') == '10.0.16', frameworks
+          assert not config.get('configProperties', {}).get('System.Globalization.Invariant', False)
+          print('Patched self-contained frameworks:', frameworks)
+          PY
+          docker network create "$network" >/dev/null
+          mongo="$(docker run -d --network "$network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
+          api="$(docker run -d --network "$network" -p 127.0.0.1:5098:8080 \
+            -v "$work/app:/app:ro" -w /app \
+            -e 'ASPNETCORE_URLS=http://+:8080' -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
+            -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+            -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
+            --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5098/health >/dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then docker logs "$api"; exit 1; fi
+          node experiments/patched-runtime/concurrency-smoke.cjs
