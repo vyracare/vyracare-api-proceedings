@@ -44,20 +44,23 @@ jobs:
           PY
           docker pull mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 >/dev/null
           docker pull mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf >/dev/null
+          docker pull node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f >/dev/null
           docker network create --internal "$network" >/dev/null
           mongo="$(docker run -d --network "$network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
-          for spec in old:5098 patched:5099; do
-            name="${spec%:*}"; port="${spec#*:}"
-            id="$(docker run -d --network "$network" -p "127.0.0.1:$port:8080" -v "$work/$name:/app:ro" -w /app \
+          for name in old patched; do
+            id="$(docker run -d --network "$network" --network-alias "api-$name" -v "$work/$name:/app:ro" -w /app \
               -e 'ASPNETCORE_URLS=http://+:8080' -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
               -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
               -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
               --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
             if [ "$name" = old ]; then old="$id"; else patched="$id"; fi
           done
-          for port in 5098 5099; do
+          for name in old patched; do
             ready=false
-            for attempt in $(seq 1 30); do if curl -fsS "http://127.0.0.1:$port/health" >/dev/null; then ready=true; break; fi; sleep 2; done
+            for attempt in $(seq 1 30); do
+              if docker run --rm --network "$network" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node -e "fetch('http://api-$name:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then ready=true; break; fi
+              sleep 2
+            done
             if [ "$ready" != true ]; then docker logs "$old"; docker logs "$patched"; exit 1; fi
           done
-          node experiments/patched-runtime/rollback-smoke.cjs
+          docker run --rm --network "$network" -v "$PWD/experiments/patched-runtime:/scripts:ro" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/rollback-smoke.cjs

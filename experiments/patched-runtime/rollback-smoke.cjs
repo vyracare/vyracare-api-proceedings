@@ -1,6 +1,6 @@
 ﻿const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const hosts = [new URL('http://127.0.0.1:5098'), new URL('http://127.0.0.1:5099')];
+const hosts = [new URL('http://api-old:8080'), new URL('http://api-patched:8080')];
 const secret = 'synthetic-signing-key-do-not-use-for-real';
 const run = crypto.randomBytes(12).toString('hex');
 const tenants = [`rollback-a-${run}`, `rollback-b-${run}`];
@@ -11,7 +11,7 @@ function token(tenant) {
 }
 async function request(index, method, tenant, body) {
   const url = new URL('/api/proceedings', hosts[index]);
-  if (url.hostname !== '127.0.0.1' || !['5098','5099'].includes(url.port)) throw Error('Only synthetic loopback APIs are allowed');
+  if (!['api-old','api-patched'].includes(url.hostname) || url.port !== '8080') throw Error('Only synthetic isolated APIs are allowed');
   const response = await fetch(url, {method,headers:{authorization:`Bearer ${token(tenant)}`,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   return {status:response.status,body:await response.json()};
 }
