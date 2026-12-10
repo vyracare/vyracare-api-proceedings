@@ -60,6 +60,8 @@ def validate(package, assembly):
             matches = [item.get('version') for item in frameworks if isinstance(item, dict) and item.get('name') == name]
             if len(matches) != 1 or not isinstance(matches[0], str) or not re.fullmatch(r'11\.\d+\.\d+', matches[0]):
                 raise ValueError('Missing or invalid self-contained .NET 11 frameworks')
+            if tuple(map(int, matches[0].split('.'))) < (11, 0, 1):
+                raise ValueError('Self-contained .NET runtime is below the security baseline 11.0.1')
         for name in ('bootstrap', *ICU, *RUNTIME_LIBRARIES):
             _check_elf(archive, name)
         if archive.testzip() is not None:
