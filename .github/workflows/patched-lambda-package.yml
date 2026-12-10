@@ -1,7 +1,7 @@
 ﻿name: Patched .NET 10 Lambda package pilot (no deployment)
 on:
   push:
-    branches: [experiment/proceedings-lambda10-icu, experiment/proceedings-zip-icu]
+    branches: [experiment/proceedings-lambda10-icu, experiment/proceedings-zip-icu, experiment/proceedings-icu-security]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +47,9 @@ jobs:
           PY
           printf '%s\n' '{"Jwt":{"Issuer":"synthetic","Audience":"synthetic"},"Mongo":{"Database":"synthetic"}}' > "$work/app/appsettings.json"
           docker build -f experiments/patched-runtime/Dockerfile -t synthetic-patched-lambda "$work/app"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
+            image --no-progress --scanners vuln --severity HIGH,CRITICAL --exit-code 1 synthetic-patched-lambda
           docker network create "$network" >/dev/null
           mongo="$(docker run -d --network "$network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
           api="$(docker run -d --network "$network" -p 127.0.0.1:5096:8080 \
