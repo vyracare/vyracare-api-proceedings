@@ -1,7 +1,7 @@
 ﻿name: Patched .NET 10 Lambda package pilot (no deployment)
 on:
   push:
-    branches: [experiment/proceedings-lambda10-icu]
+    branches: [experiment/proceedings-lambda10-icu, experiment/proceedings-zip-icu]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,8 +28,9 @@ jobs:
           api=''
           mongo=''
           image_container=''
+          zip_api=''
           cleanup() {
-            for id in "$api" "$mongo" "$image_container"; do if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi; done
+            for id in "$zip_api" "$api" "$mongo" "$image_container"; do if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi; done
             docker network rm "$network" >/dev/null 2>&1 || true
             rm -rf "$work"
           }
@@ -81,6 +82,29 @@ jobs:
               assert (archive.getinfo('bootstrap').external_attr >> 16) & 0o777 == 0o755
           print('Synthetic ZIP verified:',output.stat().st_size,'bytes')
           PY
+          # Test the extracted ZIP in the base image, without installing system ICU.
+          docker run --rm --entrypoint /bin/sh public.ecr.aws/lambda/provided@sha256:21e332637522825aa8f59dbb5a357f99c5238d5ffeb1e2e0db1fe903e9d608f6 -c 'if rpm -q libicu >/dev/null 2>&1; then echo "Unexpected system ICU"; exit 1; fi'
+          mkdir "$work/extracted"
+          python3 - "$RUNNER_TEMP/synthetic-patched-lambda.zip" "$work/extracted" <<'PY'
+          import os, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for entry in archive.infolist():
+                  assert not entry.filename.startswith('/') and '..' not in entry.filename.split('/')
+              archive.extractall(sys.argv[2])
+          os.chmod(os.path.join(sys.argv[2], 'bootstrap'), 0o755)
+          PY
+          zip_api="$(docker run -d --network "$network" -p 127.0.0.1:5097:8080 \
+            -v "$work/extracted:/var/task:ro" \
+            -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+            -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
+            -e 'DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU=67' -e 'LD_LIBRARY_PATH=/var/task/lib' \
+            public.ecr.aws/lambda/provided@sha256:21e332637522825aa8f59dbb5a357f99c5238d5ffeb1e2e0db1fe903e9d608f6 unused)"
+          zip_ready=false
+          for attempt in $(seq 1 20); do
+            if PILOT_LAMBDA_URL=http://127.0.0.1:5097/2015-03-31/functions/function/invocations node experiments/patched-runtime/lambda-smoke.cjs; then zip_ready=true; break; fi
+            sleep 2
+          done
+          if [ "$zip_ready" != true ]; then docker logs "$zip_api"; exit 1; fi
           sha256sum "$RUNNER_TEMP/synthetic-patched-lambda.zip" > "$RUNNER_TEMP/synthetic-patched-lambda.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
