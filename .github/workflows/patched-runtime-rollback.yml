@@ -1,0 +1,66 @@
+﻿name: Patched runtime compatibility pilot (no deployment)
+on:
+  push:
+    branches: [experiment/proceedings-runtime-rollback]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.404
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+      - name: Test synthetic read and write compatibility in both directions
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          network="synthetic-rollback-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          old=''; patched=''; mongo=''
+          cleanup() {
+            for id in "$old" "$patched" "$mongo"; do if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi; done
+            docker network rm "$network" >/dev/null 2>&1 || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -p:RuntimeFrameworkVersion=10.0.14 -o "$work/old"
+          dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -p:RuntimeFrameworkVersion=10.0.16 -o "$work/patched"
+          python3 - "$work" <<'PY'
+          import json, pathlib, sys
+          for path,expected in [('old','10.0.14'),('patched','10.0.16')]:
+              config=json.loads((pathlib.Path(sys.argv[1])/path/'Vyracare.Api.Proceedings.runtimeconfig.json').read_text())['runtimeOptions']
+              frameworks={x['name']:x['version'] for x in config.get('includedFrameworks',[])}
+              assert frameworks.get('Microsoft.NETCore.App') == expected, frameworks
+              assert frameworks.get('Microsoft.AspNetCore.App') == expected, frameworks
+          PY
+          docker pull mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 >/dev/null
+          docker pull mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf >/dev/null
+          docker pull node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f >/dev/null
+          docker network create --internal "$network" >/dev/null
+          mongo="$(docker run -d --network "$network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
+          for name in old patched; do
+            id="$(docker run -d --network "$network" --network-alias "api-$name" -v "$work/$name:/app:ro" -w /app \
+              -e 'ASPNETCORE_URLS=http://+:8080' -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
+              -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+              -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
+              --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
+            if [ "$name" = old ]; then old="$id"; else patched="$id"; fi
+          done
+          for name in old patched; do
+            ready=false
+            for attempt in $(seq 1 30); do
+              if docker run --rm --network "$network" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node -e "fetch('http://api-$name:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then ready=true; break; fi
+              sleep 2
+            done
+            if [ "$ready" != true ]; then docker logs "$old"; docker logs "$patched"; exit 1; fi
+          done
+          docker run --rm --network "$network" -v "$PWD/experiments/patched-runtime:/scripts:ro" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/rollback-smoke.cjs
