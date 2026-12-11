@@ -10,6 +10,13 @@ Ela atende principalmente o `vyracare-app-proceedings-mfe`, que precisa:
 - consultar um procedimento especifico;
 - cadastrar novos procedimentos.
 
+Runtime atual da aplicacao:
+
+- `TargetFramework`: `net10.0`
+- runtime AWS Lambda: `dotnet10`
+
+Para a promocao do isolamento por empresa, `scripts/inventory-legacy-proceedings.js` permite inventariar documentos legados com `mongosh`, sem alterar o banco. O procedimento operacional e os limites do mapeamento estao documentados em `vyracare-spec-driven/03-delivery/procedimentos-inventario-legado.md`.
+
 ---
 
 ## Como ler este projeto pela primeira vez
@@ -73,7 +80,7 @@ Guarda:
 
 Contem:
 
-- leitura de secrets;
+- leitura de parametros seguros;
 - DI;
 - repositorio Mongo;
 - documento Mongo;
@@ -125,11 +132,13 @@ Rotas:
 
 Todos os endpoints exigem JWT.
 
-Secrets padrao:
+Parametros padrao:
 
 - `vyracare/shared/mongo-prod`
+- `vyracare/shared/mongo-hml`
 - `vyracare/shared/mongo-dev`
 - `vyracare/shared/jwt-signing-prod`
+- `vyracare/shared/jwt-signing-hml`
 - `vyracare/shared/jwt-signing-dev`
 
 Fallbacks:
@@ -142,7 +151,7 @@ Fallbacks:
 
 Arquivo importante:
 
-- [SecretsManagerBootstrapper.cs](C:/Users/lenin/OneDrive/Desktop/GitHub/Vyracare/vyracare-api-proceedings/Infrastructure/SecretsManagerBootstrapper.cs)
+- [ParameterStoreBootstrapper.cs](C:/Users/lenin/OneDrive/Desktop/GitHub/Vyracare/vyracare-api-proceedings/Infrastructure/ParameterStoreBootstrapper.cs)
 
 ---
 
@@ -223,3 +232,13 @@ O caminho mental e:
 - handler usa uma porta;
 - a infraestrutura implementa essa porta;
 - o teste valida o handler sem precisar subir o banco.
+
+## Convencao de commits
+
+Os commits deste repositorio devem ser escritos em portugues.
+
+Padrao recomendado:
+
+- `feat: adiciona cadastro de procedimento`
+- `fix: corrige persistencia de procedimento no mongo`
+- `docs: atualiza explicacao do fluxo da api proceedings`
