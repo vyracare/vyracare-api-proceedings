@@ -1,0 +1,208 @@
+name: .NET 11 pilot (no deployment)
+
+on:
+  push:
+    branches:
+      - experiment/dotnet11-lambda
+      - experiment/proceedings-dotnet11-security
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout pilot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.101
+      - name: Checkout experimental Terraform guard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vyracare/vyracare-infra-pipes-dot-net
+          ref: 1a56b6581894f06438a9675a0de0ee680c63cf1b
+          path: experimental-infra
+          persist-credentials: false
+      - name: Set up Terraform for mocked compatibility test
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.15.6
+      - name: Audit direct and transitive NuGet dependencies
+        run: |
+          set -euo pipefail
+          for project in Vyracare.Api.Proceedings.csproj Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj; do
+            dotnet restore "$project" --force -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror:NU1900,NU1901,NU1902,NU1903,NU1904,NU1905
+          done
+      - name: Run .NET and packager tests
+        run: |
+          set -euo pipefail
+          dotnet test Vyracare.Api.Proceedings.Tests/Vyracare.Api.Proceedings.Tests.csproj -c Release
+          python3 -B -m unittest discover -s experiments/dotnet11-lambda -p 'test_*.py'
+      - name: Publish synthetic pilot and validate ZIP
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          container_id=''
+          test_api=''
+          test_mongo=''
+          test_network=''
+          cleanup() {
+            for id in "$test_api" "$test_mongo" "$container_id"; do
+              if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi
+            done
+            if [ -n "$test_network" ]; then docker network rm "$test_network" >/dev/null 2>&1 || true; fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          mkdir -p "$work/publish" "$work/stage/lib"
+          dotnet publish Vyracare.Api.Proceedings.csproj -c Release -r linux-x64 --self-contained true -o "$work/publish"
+          docker build -f experiments/dotnet11-lambda/Dockerfile -t vyracare-dotnet11-ci-pilot "$work/publish"
+          # Fail closed on high/critical findings and scanner/database errors.
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
+            image --no-progress --scanners vuln --severity HIGH,CRITICAL --exit-code 1 vyracare-dotnet11-ci-pilot
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/output" \
+            aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
+            image --quiet --format cyclonedx --output /output/dotnet11-pilot-image.cdx.json vyracare-dotnet11-ci-pilot
+          python3 - "$RUNNER_TEMP/dotnet11-pilot-image.cdx.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding='utf-8') as stream:
+              sbom = json.load(stream)
+          assert sbom.get('bomFormat') == 'CycloneDX'
+          assert sbom.get('components'), 'SBOM must include components'
+          print('CycloneDX SBOM contains', len(sbom['components']), 'components')
+          PY
+          sha256sum "$RUNNER_TEMP/dotnet11-pilot-image.cdx.json"
+          container_id="$(docker create vyracare-dotnet11-ci-pilot)"
+          docker cp "$container_id:/var/task/." "$work/stage/"
+          docker run --rm --entrypoint /bin/sh -v "$work/stage/lib:/out" vyracare-dotnet11-ci-pilot -c 'for lib in libicudata libicui18n libicuuc; do cp -L "/usr/lib64/$lib.so.67" "/out/$lib.so.67"; done'
+          printf '%s\n' '{"Jwt":{"Issuer":"synthetic","Audience":"synthetic"},"Mongo":{"Database":"synthetic"}}' > "$work/stage/appsettings.json"
+          printf '%s\n' '{"Jwt":{"Issuer":"different-default","Audience":"different-default"},"Mongo":{"Database":"synthetic"}}' > "$work/legacy-env-defaults.json"
+          test_network="dotnet11-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker network create "$test_network" >/dev/null
+          test_mongo="$(docker run -d --network "$test_network" --network-alias mongo mongo@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1 --quiet)"
+          test_api="$(docker run -d --network "$test_network" -p 127.0.0.1:5098:8080 \
+            -v "$work/publish:/app:ro" -v "$work/legacy-env-defaults.json:/app/appsettings.json:ro" -w /app \
+            -e 'ASPNETCORE_URLS=http://+:8080' -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
+            -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+            -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' \
+            --entrypoint /app/Vyracare.Api.Proceedings mcr.microsoft.com/dotnet/aspnet@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf)"
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5098/health >/dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then docker logs "$test_api"; exit 1; fi
+          docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+            node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/concurrency-smoke.cjs
+          docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+            node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/mongo-recovery-smoke.cjs available
+          docker stop "$test_mongo" >/dev/null
+          docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+            node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/mongo-recovery-smoke.cjs unavailable
+          docker start "$test_mongo" >/dev/null
+          recovered=false
+          for attempt in $(seq 1 8); do
+            if docker run --rm --network host -v "$PWD/experiments/dotnet11-lambda:/scripts:ro" \
+              node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/mongo-recovery-smoke.cjs available; then recovered=true; break; fi
+            sleep 2
+          done
+          if [ "$recovered" != true ]; then docker logs "$test_api"; exit 1; fi
+          python3 experiments/dotnet11-lambda/make-zip.py "$work/stage" "$work/pilot.zip"
+          python3 experiments/dotnet11-lambda/validate_runtime_zip.py "$work/pilot.zip" Vyracare.Api.Proceedings
+          python3 experimental-infra/infra-generic/stage_dotnet11_synthetic.py "$work/publish" "$work/stage/lib" "$work/reusable-stage" Vyracare.Api.Proceedings
+          python3 experiments/dotnet11-lambda/make-zip.py "$work/reusable-stage" "$work/reusable.zip"
+          python3 experiments/dotnet11-lambda/package_manifest.py compare "$work/pilot.zip" "$work/reusable.zip"
+          python3 - "$work/pilot.zip" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              assert archive.testzip() is None
+              assert (archive.getinfo('bootstrap').external_attr >> 16) & 0o777 == 0o755
+          print('Synthetic ZIP integrity and bootstrap permissions verified')
+          PY
+          pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/pilot.zip" -ValidateOnly
+          python3 experiments/dotnet11-lambda/package_manifest.py create "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
+          python3 experiments/dotnet11-lambda/package_manifest.py verify "$work/pilot.zip" "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json"
+          docker run --rm --network none --entrypoint rpm vyracare-dotnet11-ci-pilot \
+            -q --qf '%{NAME}|%{VERSION}|%{RELEASE}|%{ARCH}|%{SOURCERPM}|%{LICENSE}\n' libicu > "$work/icu-rpm.txt"
+          docker run --rm --network none --entrypoint sha256sum vyracare-dotnet11-ci-pilot \
+            /usr/lib64/libicudata.so.67 /usr/lib64/libicui18n.so.67 /usr/lib64/libicuuc.so.67 > "$work/icu-sha256.txt"
+          python3 experiments/dotnet11-lambda/icu_evidence.py "$RUNNER_TEMP/dotnet11-pilot-zip-inventory.json" \
+            "$work/icu-rpm.txt" "$work/icu-sha256.txt" "$RUNNER_TEMP/dotnet11-pilot-icu-evidence.json"
+          mkdir "$work/zip-content"
+          python3 - "$work/pilot.zip" "$work/zip-content" <<'PY'
+          import sys
+          import zipfile
+          import os
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extractall(sys.argv[2])
+          os.chmod(os.path.join(sys.argv[2], 'bootstrap'), 0o755)
+          PY
+          python3 experimental-infra/infra-generic/validate_dotnet11_publish.py "$work/zip-content" Vyracare.Api.Proceedings
+          mkdir -p experimental-infra/infra-generic/tests/package-compat
+          cp experiments/dotnet11-lambda/terraform-package-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
+          cp experiments/dotnet11-lambda/terraform-archive-compat.tftest.hcl experimental-infra/infra-generic/tests/package-compat/
+          (
+            cd experimental-infra/infra-generic
+            terraform init -backend=false -input=false -lockfile=readonly -no-color
+            terraform test -no-color -test-directory=tests/package-compat -var="lambda_source_dir=$work/zip-content"
+          )
+          python3 experiments/dotnet11-lambda/validate_runtime_zip.py experimental-infra/infra-generic/lambda.zip Vyracare.Api.Proceedings
+          python3 experiments/dotnet11-lambda/package_manifest.py compare "$work/pilot.zip" experimental-infra/infra-generic/lambda.zip
+          docker run --rm --network none -v "$work/zip-content:/scan:ro" -v "$RUNNER_TEMP:/output" \
+            aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7 \
+            fs --quiet --format cyclonedx --output /output/dotnet11-pilot-zip.cdx.json /scan
+          python3 - "$RUNNER_TEMP/dotnet11-pilot-zip.cdx.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding='utf-8') as stream:
+              sbom = json.load(stream)
+          assert sbom.get('bomFormat') == 'CycloneDX'
+          assert any(component.get('name') == 'MongoDB.Driver' for component in sbom.get('components', [])), 'Missing expected .NET dependency'
+          print('ZIP SBOM contains', len(sbom['components']), 'detected components')
+          PY
+          python3 - "$work/invalid.zip" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+              archive.writestr('appsettings.json', '{"Jwt":{"Issuer":"real"}}')
+          PY
+          if pwsh -NoProfile -File experiments/dotnet11-lambda/aws-auth-concurrency-pilot.ps1 -ZipPath "$work/invalid.zip" -ValidateOnly; then
+            echo 'Invalid pilot ZIP was accepted' >&2
+            exit 1
+          fi
+      - name: Retain synthetic pilot image SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-image-sbom
+          path: ${{ runner.temp }}/dotnet11-pilot-image.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic pilot ZIP hash inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-zip-inventory
+          path: ${{ runner.temp }}/dotnet11-pilot-zip-inventory.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic pilot ZIP component inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-zip-sbom
+          path: ${{ runner.temp }}/dotnet11-pilot-zip.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain synthetic pilot ICU evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet11-pilot-icu-evidence
+          path: ${{ runner.temp }}/dotnet11-pilot-icu-evidence.json
+          if-no-files-found: error
+          retention-days: 7
