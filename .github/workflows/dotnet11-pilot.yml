@@ -5,6 +5,7 @@ on:
     branches:
       - experiment/dotnet11-lambda
       - experiment/proceedings-dotnet11-security
+      - experiment/dotnet11-rie-stage
   workflow_dispatch:
 
 permissions:
@@ -25,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: vyracare/vyracare-infra-pipes-dot-net
-          ref: 1a56b6581894f06438a9675a0de0ee680c63cf1b
+          ref: 70d94ef2dd0770dbb60a8a62070114e02e98b4d7
           path: experimental-infra
           persist-credentials: false
       - name: Set up Terraform for mocked compatibility test
@@ -50,9 +51,10 @@ jobs:
           container_id=''
           test_api=''
           test_mongo=''
+          test_lambda=''
           test_network=''
           cleanup() {
-            for id in "$test_api" "$test_mongo" "$container_id"; do
+            for id in "$test_lambda" "$test_api" "$test_mongo" "$container_id"; do
               if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi
             done
             if [ -n "$test_network" ]; then docker network rm "$test_network" >/dev/null 2>&1 || true; fi
@@ -117,6 +119,24 @@ jobs:
           python3 experiments/dotnet11-lambda/make-zip.py "$work/stage" "$work/pilot.zip"
           python3 experiments/dotnet11-lambda/validate_runtime_zip.py "$work/pilot.zip" Vyracare.Api.Proceedings
           python3 experimental-infra/infra-generic/stage_dotnet11_synthetic.py "$work/publish" "$work/stage/lib" "$work/reusable-stage" Vyracare.Api.Proceedings
+          # Exercise the actual staged bootstrap against the Lambda Runtime Interface Emulator.
+          test_lambda="$(docker run -d --network "$test_network" -p 127.0.0.1:5096:8080 \
+            -v "$work/reusable-stage:/var/task:ro" \
+            -e 'DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU=67' \
+            -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
+            -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+            -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' \
+            -e 'Mongo__Database=synthetic' vyracare-dotnet11-ci-pilot)"
+          rie_ready=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS -X POST http://127.0.0.1:5096/2015-03-31/functions/function/invocations \
+              -H 'content-type: application/json' \
+              -d '{"version":"2.0","routeKey":"GET /health","rawPath":"/health","rawQueryString":"","headers":{"host":"localhost"},"requestContext":{"http":{"method":"GET","path":"/health","protocol":"HTTP/1.1","sourceIp":"127.0.0.1"}},"isBase64Encoded":false}' \
+              | python3 -c 'import json,sys; assert json.load(sys.stdin).get("statusCode") == 200'; then rie_ready=true; break; fi
+            sleep 2
+          done
+          if [ "$rie_ready" != true ]; then docker logs "$test_lambda"; exit 1; fi
+          node experiments/dotnet11-lambda/smoke.cjs || { docker logs "$test_lambda"; exit 1; }
           python3 experiments/dotnet11-lambda/make-zip.py "$work/reusable-stage" "$work/reusable.zip"
           python3 experiments/dotnet11-lambda/package_manifest.py compare "$work/pilot.zip" "$work/reusable.zip"
           python3 - "$work/pilot.zip" <<'PY'
