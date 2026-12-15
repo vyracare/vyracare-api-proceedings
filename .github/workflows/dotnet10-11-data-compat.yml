@@ -1,7 +1,18 @@
 name: .NET 10 to 11 data compatibility (no deployment)
 on:
   push:
-    branches: [experiment/dotnet10-11-data-compat]
+    branches:
+      - experiment/dotnet11-lambda
+      - experiment/dotnet10-11-data-compat
+      - experiment/run-proceedings-data-compat
+    paths:
+      - '**/*.cs'
+      - '**/*.csproj'
+      - '**/Directory.Build.*'
+      - '**/Directory.Packages.props'
+      - 'global.json'
+      - 'experiments/patched-runtime/**'
+      - '.github/workflows/dotnet10-11-data-compat.yml'
 permissions:
   contents: read
 jobs:
