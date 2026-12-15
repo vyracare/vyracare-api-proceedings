@@ -1,7 +1,15 @@
 name: .NET 10 to 11 data compatibility (no deployment)
 on:
   push:
-    branches: [experiment/dotnet10-11-data-compat]
+    branches: [experiment/dotnet10-11-data-compat, experiment/dotnet10-11-compat-trigger, experiment/dotnet11-lambda]
+    paths:
+      - '**/*.cs'
+      - '**/*.csproj'
+      - '**/*.props'
+      - '**/*.targets'
+      - '**/*.json'
+      - 'experiments/patched-runtime/rollback-smoke.cjs'
+      - '.github/workflows/dotnet10-11-data-compat.yml'
 permissions:
   contents: read
 jobs:
