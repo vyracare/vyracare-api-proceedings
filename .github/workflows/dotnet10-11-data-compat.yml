@@ -5,6 +5,7 @@ on:
       - experiment/dotnet11-lambda
       - experiment/dotnet10-11-data-compat
       - experiment/run-proceedings-data-compat
+      - experiment/dotnet-compat-stop-recovery
     paths:
       - '**/*.cs'
       - '**/*.csproj'
@@ -80,4 +81,8 @@ jobs:
             if [ "$ready" != true ]; then docker logs "$old"; docker logs "$candidate"; exit 1; fi
           done
           docker run --rm --network "$network" -v "$PWD/candidate/experiments/patched-runtime:/scripts:ro" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/rollback-smoke.cjs
+          docker run --rm --network "$network" -v "$PWD/candidate/experiments/patched-runtime:/scripts:ro" -v "$work:/evidence" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/stop-recovery-smoke.cjs prepare
+          docker stop "$candidate" >/dev/null
+          test "$(docker inspect -f '{{.State.Running}}' "$candidate")" = false
+          docker run --rm --network "$network" -v "$PWD/candidate/experiments/patched-runtime:/scripts:ro" -v "$work:/evidence:ro" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/stop-recovery-smoke.cjs verify
           echo 'Synthetic data compatibility passed; this did not test a Lambda deployment or rollback.'
