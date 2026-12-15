@@ -6,6 +6,7 @@ on:
       - experiment/dotnet10-11-data-compat
       - experiment/run-proceedings-data-compat
       - experiment/dotnet-compat-stop-recovery
+      - experiment/dotnet-rie-rollback-compat
     paths:
       - '**/*.cs'
       - '**/*.csproj'
@@ -30,6 +31,12 @@ jobs:
           ref: 93ade00575d714f48e64a3829f97a227a30f6ed6
           path: baseline
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vyracare/vyracare-infra-pipes-dot-net
+          ref: 047cdb3c094fa9cb20157faae880bdc02cb498e6
+          path: experimental-infra
+          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
@@ -41,9 +48,9 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d)"
           network="synthetic-dotnet-compat-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          old=''; candidate=''; mongo=''
+          old=''; candidate=''; mongo=''; rie_old=''; rie_candidate=''
           cleanup() {
-            for id in "$old" "$candidate" "$mongo"; do if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi; done
+            for id in "$rie_old" "$rie_candidate" "$old" "$candidate" "$mongo"; do if [ -n "$id" ]; then docker rm -f "$id" >/dev/null 2>&1 || true; fi; done
             docker network rm "$network" >/dev/null 2>&1 || true
             rm -rf "$work"
           }
@@ -85,4 +92,24 @@ jobs:
           docker stop "$candidate" >/dev/null
           test "$(docker inspect -f '{{.State.Running}}' "$candidate")" = false
           docker run --rm --network "$network" -v "$PWD/candidate/experiments/patched-runtime:/scripts:ro" -v "$work:/evidence:ro" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/stop-recovery-smoke.cjs verify
+          # The .NET 10 custom runtime below is synthetic and does not represent the managed Lambda runtime.
+          docker build -f experimental-infra/infra-generic/Dockerfile.synthetic-icu -t dotnet-compat-rie experimental-infra/infra-generic
+          mkdir -p "$work/icu" "$work/old-rie/lib"
+          docker run --rm --network none --entrypoint /bin/sh -v "$work/icu:/out" dotnet-compat-rie -c 'for lib in libicudata libicui18n libicuuc; do cp -L "/usr/lib64/$lib.so.67" "/out/$lib.so.67"; done'
+          cp -a "$work/old/." "$work/old-rie/"
+          cp "$work/old/Vyracare.Api.Proceedings" "$work/old-rie/bootstrap"
+          chmod 755 "$work/old-rie/bootstrap"
+          cp "$work/icu/"*.so.67 "$work/old-rie/lib/"
+          python3 experimental-infra/infra-generic/stage_dotnet11_synthetic.py "$work/candidate" "$work/icu" "$work/candidate-rie" Vyracare.Api.Proceedings
+          for name in old candidate; do
+            id="$(docker run -d --network "$network" --network-alias "rie-$name" -v "$work/$name-rie:/var/task:ro" \
+              -e 'DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU=67' -e 'JWT_KEY=synthetic-signing-key-do-not-use-for-real' \
+              -e 'JWT_ISSUER=synthetic' -e 'JWT_AUDIENCE=synthetic' \
+              -e 'MONGO_URI=mongodb://mongo:27017/?serverSelectionTimeoutMS=5000' -e 'Mongo__Database=synthetic' dotnet-compat-rie unused)"
+            if [ "$name" = old ]; then rie_old="$id"; else rie_candidate="$id"; fi
+          done
+          docker run --rm --network "$network" -v "$PWD/candidate/experiments/patched-runtime:/scripts:ro" -v "$work:/evidence" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/rie-recovery-smoke.cjs prepare || { docker logs "$rie_old"; docker logs "$rie_candidate"; exit 1; }
+          docker stop "$rie_candidate" >/dev/null
+          test "$(docker inspect -f '{{.State.Running}}' "$rie_candidate")" = false
+          docker run --rm --network "$network" -v "$PWD/candidate/experiments/patched-runtime:/scripts:ro" -v "$work:/evidence:ro" node@sha256:cc20f01f0ea153efb1ec65804424f45637920784bba93874171d228c386fcb5f node /scripts/rie-recovery-smoke.cjs verify || { docker logs "$rie_old"; exit 1; }
           echo 'Synthetic data compatibility passed; this did not test a Lambda deployment or rollback.'
